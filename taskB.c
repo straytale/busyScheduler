@@ -1,14 +1,23 @@
 #include "conf.h"
 
 /*
- * Demo task.  The workload below (progress logs, delays, arithmetic
- * loops) is intentionally duplicated across taskA/B/C.c so each task
- * file can be read standalone; it is simulated busywork, not real
- * computation.  See README "安全與限制".
+ * Demo task B: event waiter (WAITING) plus one timer sleep.
+ *
+ *   cycle 1: return WAITING (waiting for task A's signal)
+ *   cycle 2: signal received: work, sleep 2 ticks
+ *   cycle 3: work, park in SLEEPING (finished)
+ *
+ * B starts in RUNNING, so it reaches WAITING on its first run; A's
+ * request in A's cycle 2 wakes it through exec_task()'s WAITING
+ * path.  WAITING has no timer: only that explicit wakeup moves B.
+ * The workload below is duplicated across taskA/B/C.c on purpose
+ * (simulated busywork; see taskA.c).
  */
-U8 task_B_main_func(void)
-{
 
+static U32 b_cycle;
+
+static void do_workload(void)
+{
     info_log("Initializing process...");
     /* unsigned: the shifts/xors below would be UB on signed overflow. */
     volatile unsigned int sum = 0;
@@ -46,17 +55,39 @@ U8 task_B_main_func(void)
     delay_ms(100);
 
     info_log("Operation complete, dispatching next task...");
+}
 
-    info_log("== task_B_main_func");
-    info_log("== Task B say I will wakeup Task C");
-    disp_task_request(taskC);
-    return SLEEPING;
+U8 task_B_main_func(void)
+{
+    char buffer[160];
+
+    b_cycle++;
+    snprintf(buffer, sizeof(buffer), "== task_B_main_func cycle %u", b_cycle);
+    info_log(buffer);
+
+    if (b_cycle == 1)
+    {
+        info_log("== Task B waiting for signal from Task A");
+        return WAITING;
+    }
+
+    if (b_cycle == 2)
+    {
+        info_log("== Task B received signal from Task A");
+        do_workload();
+        task_sleep_ticks(2);
+        return SLEEPING;
+    }
+
+    do_workload();
+    info_log("== Task B done, parking");
+    return SLEEPING; /* no timer: parked/finished */
 }
 
 /*
- * Wakeup handler for task B: requesting B wakes B itself.
- * (Previously this woke task C, which made the request chain
- * DISP -> A -> B -> C impossible to follow and left B asleep.)
+ * Wakeup handler for task B: requesting B wakes B itself.  In this
+ * demo B is in WAITING when A requests it, so this exercises
+ * exec_task()'s WAITING wakeup path.
  */
 U8 task_B_request_func(void)
 {
@@ -68,14 +99,6 @@ U8 task_B_request_func(void)
 
 void task_B_init_func(Task *task)
 {
-    if (task == NULL)
-    {
-        return;
-    }
-    /* snprintf always NUL-terminates; strncpy with sizeof-1 did not. */
-    snprintf(task->taskName, sizeof(task->taskName), "%s", "taskB");
-    task->taskID = taskB;
-    task->state = SLEEPING;
-    task->request_func = task_B_request_func;
-    task->main_func = task_B_main_func;
+    (void)task; /* name/ID/functions/state come from the registry */
+    b_cycle = 0;
 }

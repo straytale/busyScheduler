@@ -7,6 +7,8 @@
 *.exe
 *.out
 busyScheduler
+busyScheduler_test
+busyScheduler_test_bound
 build/
 
 # Debug / crash artifacts
