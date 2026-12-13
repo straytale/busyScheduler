@@ -1,0 +1,25 @@
+# Build artifacts
+*.o
+*.a
+*.so
+*.dylib
+*.dll
+*.exe
+*.out
+busyScheduler
+busyScheduler_test
+busyScheduler_test_bound
+build/
+
+# Debug / crash artifacts
+*.dSYM/
+core
+*.core
+
+# Editor / OS noise
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store
+*:Zone.Identifier

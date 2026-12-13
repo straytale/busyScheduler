@@ -1,11 +1,34 @@
 #ifndef LIST_H
 #define LIST_H
 
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
 #include "common.h"
+
+/*
+ * FIFO queue of task IDs, implemented as a singly linked list.
+ *
+ * push_list() appends at the rear and pop_list() removes from the
+ * front, so tasks run in the order they were queued.  This header is
+ * self-contained: it includes the standard headers it uses instead of
+ * relying on the includer having included them first.
+ *
+ * Verified against the original list.h (2026-12-13): the public
+ * signatures and FIFO semantics are unchanged.  Fixes versus the
+ * original: Node.data and List.size widened to U32 (the int/U32 mix
+ * triggered -Wsign-compare and U8 size overflowed at 255 pushes),
+ * malloc result checked, init_list() name copy always NUL-terminates
+ * (snprintf instead of strncpy), NULL guards on every entry point,
+ * and comments rewritten in UTF-8 (the originals were Big5 bytes
+ * that rendered as mojibake).
+ */
 
 typedef struct Node
 {
-    int data;
+    U32 data;
     struct Node *next;
 } Node;
 
@@ -14,20 +37,35 @@ typedef struct List
     Node *front;
     Node *rear;
     char name[20];
-    U8 size;
+    U32 size;
 } List;
 
-static inline void init_list(List *l, char *name)
+static inline void init_list(List *l, const char *name)
 {
+    if (l == NULL)
+    {
+        return;
+    }
     l->front = NULL;
     l->rear = NULL;
     l->size = 0;
-    strncpy(l->name, name, sizeof(l->name));
+    /* snprintf always NUL-terminates; strncpy with sizeof() did not. */
+    snprintf(l->name, sizeof(l->name), "%s", name != NULL ? name : "");
 }
 
 static inline void push_list(List *l, U32 data)
 {
+    if (l == NULL)
+    {
+        return;
+    }
+
     Node *newNode = (Node *)malloc(sizeof(Node));
+    if (newNode == NULL)
+    {
+        /* Out of memory: drop the push instead of dereferencing NULL. */
+        return;
+    }
     newNode->data = data;
     newNode->next = NULL;
 
@@ -43,9 +81,17 @@ static inline void push_list(List *l, U32 data)
     l->size++;
 }
 
+/*
+ * Remove and return the front element (FIFO).
+ *
+ * Returns NOTHING when the list is empty.  The return type is U32, so
+ * NOTHING (-1) materializes as UINT32_MAX; callers must treat any
+ * value >= NUM_OF_TASK as "no task" (see sche.c).  An empty pop does
+ * not change size.
+ */
 static inline U32 pop_list(List *l)
 {
-    if (l->front == NULL)
+    if (l == NULL || l->front == NULL)
     {
         return NOTHING;
     }
@@ -66,13 +112,20 @@ static inline U32 pop_list(List *l)
 
 static inline U8 isEmpty(List *l)
 {
+    if (l == NULL)
+    {
+        return TRUE;
+    }
     return l->size == 0;
 }
 
+/* Remove the first node matching data; no-op if absent or empty. */
 static inline void remove_list(List *l, U32 data)
 {
-    if (isEmpty(l))
+    if (l == NULL || isEmpty(l))
+    {
         return;
+    }
 
     Node *current = l->front;
     Node *prev = NULL;
@@ -81,20 +134,20 @@ static inline void remove_list(List *l, U32 data)
     {
         if (current->data == data)
         {
-            // 要刪除的是 front
             if (prev == NULL)
             {
+                /* Removing the front node. */
                 l->front = current->next;
                 if (l->front == NULL)
                 {
-                    l->rear = NULL; // 也把 rear 設為 NULL（空清單）
+                    l->rear = NULL; /* list is now empty */
                 }
             }
             else
             {
                 prev->next = current->next;
 
-                // 如果刪的是尾巴
+                /* Removing the rear node. */
                 if (current == l->rear)
                 {
                     l->rear = prev;
@@ -103,7 +156,7 @@ static inline void remove_list(List *l, U32 data)
 
             free(current);
             l->size--;
-            return; // 找到就刪除並離開（只刪第一個匹配）
+            return; /* only the first match is removed */
         }
 
         prev = current;
@@ -113,14 +166,24 @@ static inline void remove_list(List *l, U32 data)
 
 static inline void free_list(List *l)
 {
+    if (l == NULL)
+    {
+        return;
+    }
     while (!isEmpty(l))
     {
         pop_list(l);
     }
 }
 
+/* TRUE if data is present in the list, FALSE otherwise. */
 static inline U8 search_list(List *l, U32 data)
 {
+    if (l == NULL)
+    {
+        return FALSE;
+    }
+
     Node *current = l->front;
     while (current != NULL)
     {
