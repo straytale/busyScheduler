@@ -1,10 +1,17 @@
 #include "conf.h"
 
+/*
+ * Demo task.  The workload below (progress logs, delays, arithmetic
+ * loops) is intentionally duplicated across taskA/B/C.c so each task
+ * file can be read standalone; it is simulated busywork, not real
+ * computation.  See README "安全與限制".
+ */
 U8 task_A_main_func(void)
 {
 
     info_log("Initializing process...");
-    volatile int sum = 0;
+    /* unsigned: the shifts/xors below would be UB on signed overflow. */
+    volatile unsigned int sum = 0;
     info_log("Progress: [0%] Loading...");
     delay_ms(100);
     info_log("Progress: [20%] Loading...");
@@ -20,17 +27,17 @@ U8 task_A_main_func(void)
     info_log("Running data aggregation algorithm...");
     for (int i = 0; i < 1000; ++i)
     {
-        sum += i * 42;
+        sum += (unsigned int)i * 42u;
     }
 
     info_log("Validating data integrity...");
-    sum ^= 0xCAFEBABE;
+    sum ^= 0xCAFEBABEu;
     delay_ms(50);
 
     info_log("Computing predictive model...");
     for (int i = 0; i < 800; ++i)
     {
-        sum += (i % 11) * (i % 13);
+        sum += (unsigned int)((i % 11) * (i % 13));
     }
     delay_ms(50);
 
@@ -46,17 +53,27 @@ U8 task_A_main_func(void)
     return SLEEPING;
 }
 
+/*
+ * Wakeup handler for task A: requesting A wakes A itself.
+ * (Previously this woke task B, which made the request chain
+ * DISP -> A -> B -> C impossible to follow and left A asleep.)
+ */
 U8 task_A_request_func(void)
 {
     info_log("== task_A_request_func");
-    info_log("== wakeup task B");
-    exec_task(taskB);
+    info_log("== wakeup task A");
+    exec_task(taskA);
     return 0;
 }
 
 void task_A_init_func(Task *task)
 {
-    strncpy(task->taskName, "taskA", sizeof("taskA") - 1);
+    if (task == NULL)
+    {
+        return;
+    }
+    /* snprintf always NUL-terminates; strncpy with sizeof-1 did not. */
+    snprintf(task->taskName, sizeof(task->taskName), "%s", "taskA");
     task->taskID = taskA;
     task->state = SLEEPING;
     task->request_func = task_A_request_func;
